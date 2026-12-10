@@ -37,6 +37,7 @@ jobs:
             type=ref,event=branch
             type=semver,pattern={{version}}
             type=sha,prefix=sha-
+            type=sha,prefix=sha-,format=long
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -49,3 +50,48 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+
+  # Autodeploy no Swarm (vps2). Roda no runner self-hosted deste repo
+  # (runner-chatwoot-next, label "deploy", stack github_runner no Portainer).
+  # So troca a imagem dos services web e worker; o resto da stack
+  # (env vars, volumes, postgres, redis) continua como esta no Portainer.
+  # Mesmo padrao do evolution-api-groupsfast. So na main: push em develop e
+  # tags v* apenas publicam a imagem.
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, deploy]
+    env:
+      IMAGE: ghcr.io/admintnl/chatwoot-next
+    steps:
+      # Atualiza o login do GHCR salvo no volume compartilhado
+      # (runner_docker_config), usado por TODOS os runners self-hosted.
+      # GHCR_PULL_PAT precisa do scope read:packages.
+      - name: Login GHCR (atualiza credencial compartilhada)
+        run: echo "${{ secrets.GHCR_PULL_PAT }}" | docker login ghcr.io -u ${{ github.repository_owner }} --password-stdin
+
+      - name: Pull da imagem
+        run: docker pull ${{ env.IMAGE }}:sha-${{ github.sha }}
+
+      # O comando do web ja roda "rails db:prepare" antes de subir o servidor,
+      # entao as migrations acontecem aqui. O container conta como "ok" assim
+      # que inicia; por isso --update-monitor 120s: se a tarefa nova falhar
+      # nesse prazo (migration quebrada, boot com erro), o Swarm volta
+      # sozinho para a imagem anterior e o job falha.
+      - name: Atualiza o web (migrations rodam no start)
+        run: |
+          docker service update \
+            --image ${{ env.IMAGE }}:sha-${{ github.sha }} \
+            --with-registry-auth \
+            --update-monitor 120s \
+            --update-failure-action rollback \
+            chatwoot-next_chatwoot-next-web
+
+      - name: Atualiza o worker
+        run: |
+          docker service update \
+            --image ${{ env.IMAGE }}:sha-${{ github.sha }} \
+            --with-registry-auth \
+            --update-monitor 60s \
+            --update-failure-action rollback \
+            chatwoot-next_chatwoot-next-worker
