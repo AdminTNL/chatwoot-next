@@ -30,7 +30,7 @@ RSpec.describe Reports::AccessScope do
       expect(scope_for(administrator)).to be_unrestricted
     end
 
-    it 'is true for an agent with the report_manage custom-role permission' do
+    it 'is true for an agent with the report_manage custom-role permission', if: ChatwootApp.enterprise? do
       expect(scope_for(agent, custom_role_for_user: custom_role)).to be_unrestricted
     end
 
