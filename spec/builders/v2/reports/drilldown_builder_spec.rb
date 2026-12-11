@@ -227,6 +227,7 @@ RSpec.describe V2::Reports::DrilldownBuilder do
       end
     end
 
+    # rubocop:disable RSpec/MultipleMemoizedHelpers
     context 'with Reports::AccessScope restriction' do
       let(:team_a) { create(:team, account: account) }
       let(:team_b) { create(:team, account: account) }
@@ -272,5 +273,6 @@ RSpec.describe V2::Reports::DrilldownBuilder do
         end
       end
     end
+    # rubocop:enable RSpec/MultipleMemoizedHelpers
   end
 end
