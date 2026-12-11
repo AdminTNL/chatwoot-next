@@ -1,10 +1,6 @@
 require 'rails_helper'
 
 RSpec.describe Labels::PropagateJob do
-  let(:conversation_id) { 1 }
-  let(:added_labels) { ['quente'] }
-  let(:removed_labels) { ['frio'] }
-
   subject(:job) do
     described_class.perform_later(
       conversation_id: conversation_id,
@@ -12,6 +8,10 @@ RSpec.describe Labels::PropagateJob do
       removed_labels: removed_labels
     )
   end
+
+  let(:conversation_id) { 1 }
+  let(:added_labels) { ['quente'] }
+  let(:removed_labels) { ['frio'] }
 
   it 'queues the job' do
     expect { job }.to have_enqueued_job(described_class)

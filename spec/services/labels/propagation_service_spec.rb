@@ -21,7 +21,7 @@ RSpec.describe Labels::PropagationService do
 
       described_class.new(conversation_id: conversation.id, added_labels: [label.title], removed_labels: []).perform
 
-      expect(sibling.reload.label_list).to match_array(['existing', label.title])
+      expect(sibling.reload.label_list).to contain_exactly('existing', label.title)
       expect(contact.reload.label_list).to contain_exactly(label.title)
     end
 

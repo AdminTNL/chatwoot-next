@@ -40,7 +40,7 @@ namespace :chatwoot do
 
         status = divergent.zero? ? 'OK' : 'DIVERGENTE'
         puts format('Time: %-30s (id %s) — %s inboxes — %s/%s conversas divergentes [%s]',
-                     team.name, team.id, inbox_ids.size, divergent, total, status)
+                    team.name, team.id, inbox_ids.size, divergent, total, status)
       end
 
       puts '-' * 60

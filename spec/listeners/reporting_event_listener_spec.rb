@@ -34,7 +34,7 @@ describe ReportingEventListener do
         agent_bot = create(:agent_bot, account: account)
         executor = create(:user, account: account)
         event = Events::Base.new('conversation.resolved', Time.zone.now, conversation: conversation,
-                                                                          current_user: agent_bot, performed_by: executor)
+                                                                         current_user: agent_bot, performed_by: executor)
 
         listener.conversation_resolved(event)
 
