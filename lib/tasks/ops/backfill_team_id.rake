@@ -39,13 +39,18 @@ namespace :chatwoot do
         total_divergent += divergent
 
         status = divergent.zero? ? 'OK' : 'DIVERGENTE'
-        puts format('Time: %-30s (id %s) — %s inboxes — %s/%s conversas divergentes [%s]',
-                     team.name, team.id, inbox_ids.size, divergent, total, status)
+        puts format('Time: %<name>-30s (id %<id>s) — %<inboxes>s inboxes — %<divergent>s/%<total>s conversas divergentes [%<status>s]',
+                    name: team.name, id: team.id, inboxes: inbox_ids.size, divergent: divergent, total: total, status: status)
       end
 
       puts '-' * 60
       puts "Total de conversas divergentes em todos os times: #{total_divergent}"
-      puts(total_divergent.zero? ? 'Nada para corrigir em nenhum time.' : 'Use chatwoot:ops:backfill_team_id[nome do time] para corrigir um time por vez.')
+      message = if total_divergent.zero?
+                  'Nada para corrigir em nenhum time.'
+                else
+                  'Use chatwoot:ops:backfill_team_id[nome do time] para corrigir um time por vez.'
+                end
+      puts message
     end
 
     desc 'Backfill conversations.team_id para um time específico (uso: backfill_team_id[nome do time])'

@@ -35,7 +35,7 @@ RSpec.describe 'Label Group API', type: :request do
             as: :json
 
         expect(response).to have_http_status(:success)
-        payload = JSON.parse(response.body)['payload']
+        payload = response.parsed_body['payload']
         expect(payload.pluck('id')).to include(label_group.id)
         expect(payload.first).to have_key('team_id')
       end
@@ -72,7 +72,7 @@ RSpec.describe 'Label Group API', type: :request do
             as: :json
 
         expect(response).to have_http_status(:success)
-        expect(JSON.parse(response.body)['id']).to eq(label_group.id)
+        expect(response.parsed_body['id']).to eq(label_group.id)
       end
     end
   end
@@ -115,7 +115,7 @@ RSpec.describe 'Label Group API', type: :request do
         end.to change(LabelGroup, :count).by(1)
 
         expect(response).to have_http_status(:success)
-        expect(JSON.parse(response.body)['team_id']).to eq(team.id)
+        expect(response.parsed_body['team_id']).to eq(team.id)
         expect(LabelGroup.last.name).to eq('temperature')
       end
 

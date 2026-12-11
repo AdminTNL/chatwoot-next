@@ -1,10 +1,10 @@
 require 'rails_helper'
 
 RSpec.describe Labels::GroupExclusivityResolver do
+  subject(:resolver) { described_class.new(account: account) }
+
   let(:account) { create(:account) }
   let(:team) { create(:team, account: account) }
-
-  subject(:resolver) { described_class.new(account: account) }
 
   it 'adds a label and removes another label from the same group already present' do
     label_group = create(:label_group, account: account, team: team)

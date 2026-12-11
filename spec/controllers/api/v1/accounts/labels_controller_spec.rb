@@ -31,7 +31,7 @@ RSpec.describe 'Label API', type: :request do
             headers: agent.create_new_auth_token,
             as: :json
 
-        payload = JSON.parse(response.body)['payload']
+        payload = response.parsed_body['payload']
         returned_label = payload.find { |l| l['id'] == label.id }
         expect(returned_label).to have_key('team_id')
       end
@@ -53,7 +53,7 @@ RSpec.describe 'Label API', type: :request do
             headers: admin.create_new_auth_token,
             as: :json
 
-        titles = JSON.parse(response.body)['payload'].pluck('title')
+        titles = response.parsed_body['payload'].pluck('title')
         expect(titles).to include(label.title, team_a_label.title, team_b_label.title)
       end
 
@@ -65,7 +65,7 @@ RSpec.describe 'Label API', type: :request do
             headers: agent_in_team_a.create_new_auth_token,
             as: :json
 
-        titles = JSON.parse(response.body)['payload'].pluck('title')
+        titles = response.parsed_body['payload'].pluck('title')
         expect(titles).to include(label.title, team_a_label.title)
         expect(titles).not_to include(team_b_label.title)
       end
@@ -77,7 +77,7 @@ RSpec.describe 'Label API', type: :request do
             headers: agent_without_team.create_new_auth_token,
             as: :json
 
-        titles = JSON.parse(response.body)['payload'].pluck('title')
+        titles = response.parsed_body['payload'].pluck('title')
         expect(titles).to include(label.title)
         expect(titles).not_to include(team_a_label.title, team_b_label.title)
       end
@@ -135,10 +135,10 @@ RSpec.describe 'Label API', type: :request do
         team = create(:team, account: account)
 
         post "/api/v1/accounts/#{account.id}/labels", headers: admin.create_new_auth_token,
-                                                        params: { label: { title: 'team-scoped', team_id: team.id } }
+                                                      params: { label: { title: 'team-scoped', team_id: team.id } }
 
         expect(response).to have_http_status(:success)
-        expect(JSON.parse(response.body)['team_id']).to eq(team.id)
+        expect(response.parsed_body['team_id']).to eq(team.id)
         expect(Label.last.team_id).to eq(team.id)
       end
     end
