@@ -88,11 +88,20 @@ Metrics/BlockLength:
     - '**/routes.rb'
     - 'config/environments/*'
     - db/schema.rb
+    - 'lib/tasks/ops/backfill_team_id.rake'
+
+Metrics/CyclomaticComplexity:
+  Exclude:
+    - 'db/migrate/20260914140000_remove_team_assignment_actions_from_automation_rules_and_macros.rb'
 
 Metrics/ModuleLength:
   Exclude:
     - lib/seeders/message_seeder.rb
     - spec/support/slack_stubs.rb
+
+Rails/SkipsModelValidations:
+  Exclude:
+    - 'db/migrate/20260914140000_remove_team_assignment_actions_from_automation_rules_and_macros.rb'
 
 Rails/HelperInstanceVariable:
   Exclude:

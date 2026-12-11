@@ -2,9 +2,14 @@ name: Build and push Chatwoot image
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      sem_cache:
+        description: "Builda sem usar o cache (pega patches da imagem base)"
+        type: boolean
+        default: false
 
 env:
   REGISTRY: ghcr.io
@@ -50,6 +55,13 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          # Cache das camadas no GitHub Actions (limite de 10 GB por repo).
+          # O cache criado na develop (branch padrao) serve tambem a main.
+          # Camadas em cache nao recebem patches da imagem base: para refazer
+          # tudo, rode o workflow na mao com "sem_cache" marcado.
+          cache-from: type=gha,scope=chatwoot-image
+          cache-to: type=gha,mode=max,scope=chatwoot-image
+          no-cache: ${{ inputs.sem_cache == true }}
 
   # Autodeploy no Swarm (vps2). Roda no runner self-hosted deste repo
   # (runner-chatwoot-next, label "deploy", stack github_runner no Portainer).

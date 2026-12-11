@@ -9,6 +9,8 @@ RSpec.describe Reports::RawDataSource do
   let(:agent) { create(:user, account: account, role: :agent) }
   let(:administrator) { create(:user, :administrator, account: account) }
   let(:current_time) { Time.current }
+  let!(:conversation_a) { create(:conversation, account: account, inbox: inbox_a, created_at: current_time) }
+  let!(:conversation_b) { create(:conversation, account: account, inbox: inbox_b, created_at: current_time) }
 
   let(:access_scope) do
     account_user = account.account_users.find_by(user: agent)
@@ -40,13 +42,10 @@ RSpec.describe Reports::RawDataSource do
   before do
     team_a.add_members([agent.id])
 
-    @conversation_a = create(:conversation, account: account, inbox: inbox_a, created_at: current_time)
-    @conversation_b = create(:conversation, account: account, inbox: inbox_b, created_at: current_time)
-
     create(:reporting_event, name: 'conversation_resolved', account: account,
-                             conversation: @conversation_a, inbox: inbox_a, created_at: current_time)
+                             conversation: conversation_a, inbox: inbox_a, created_at: current_time)
     create(:reporting_event, name: 'conversation_resolved', account: account,
-                             conversation: @conversation_b, inbox: inbox_b, created_at: current_time)
+                             conversation: conversation_b, inbox: inbox_b, created_at: current_time)
   end
 
   describe '#summary' do

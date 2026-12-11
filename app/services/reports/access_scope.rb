@@ -26,7 +26,8 @@ class Reports::AccessScope
     return @unrestricted if defined?(@unrestricted)
 
     @unrestricted = @account_user.administrator? ||
-                    @account_user.custom_role&.permissions&.include?('report_manage') || false
+                    (@account_user.custom_role_id.present? &&
+                     @account_user.custom_role.permissions.include?('report_manage')) || false
   end
 
   # Ids of the inboxes this user can see reports for. `nil` means "all

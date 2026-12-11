@@ -170,9 +170,9 @@ class Api::V2::Accounts::ReportsController < Api::V1::Accounts::BaseController
       :metric, :id, :since, :until, :group_by, :timezone_offset, :bucket_timestamp, :page, :per_page
     ).to_h.symbolize_keys
     scoped(permitted_params.merge(
-      type: (params[:type].presence || 'account').to_sym,
-      business_hours: ActiveModel::Type::Boolean.new.cast(params[:business_hours])
-    ))
+             type: (params[:type].presence || 'account').to_sym,
+             business_hours: ActiveModel::Type::Boolean.new.cast(params[:business_hours])
+           ))
   end
 
   def valid_drilldown_params?

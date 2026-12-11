@@ -40,7 +40,7 @@ RSpec.describe LabelGroup do
 
       team.destroy!
 
-      expect(LabelGroup.exists?(label_group.id)).to be false
+      expect(described_class.exists?(label_group.id)).to be false
     end
 
     it 'nullifies the label_group_id of labels when the team is destroyed' do
