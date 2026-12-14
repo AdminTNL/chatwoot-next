@@ -1,91 +1,125 @@
-# Ambiente de homologação (develop)
+# Ambiente de desenvolvimento (`chatwoot-dev`)
 
-Stack do Portainer (Swarm) que roda a imagem da branch `develop`. A `main` é a produção e só recebe o que foi validado aqui.
+Stack do Docker Swarm que roda a imagem da branch `develop` em `https://chatwoot-dev.tnledu.shop`, na mesma VPS da produção e atrás do mesmo Traefik (rede externa `adminNet`). É o ambiente de testes do time: a imagem é a de produção (`RAILS_ENV=production`).
 
-> **Homologação não tem backup. Os dados são descartáveis.**
+A stack é criada e atualizada pelo workflow [`deploy-dev.yml`](../../.github/workflows/deploy-dev.yml), no runner self-hosted (label `deploy`). A fonte da verdade é este repositório.
+
+> **Não há backup. Os dados são descartáveis.**
 
 Esta pasta (`deploy/`) não tem relação com `deployment/`, que é do upstream.
 
 ## Arquivos
 
-- `docker-compose.portainer.yml`: modelo da stack, com nomes próprios (`chatwoot-hml-*`) para não colidir com a produção.
+- `docker-compose.yml`: a stack, com nomes próprios (`chatwoot-dev-*`) para não colidir com a produção.
 - `.env.example`: nomes das variáveis, com valores de exemplo não secretos.
+
+## Antes do primeiro deploy
+
+1. **DNS:** registro `A` `chatwoot-dev` na zona `tnledu.shop`, apontando para o IP da VPS (o mesmo dos outros serviços dela). Não existe curinga e o registro não pode passar por proxy, senão o Traefik não emite o certificado.
+2. **Secrets** em Settings > Secrets and variables > Actions > Repository secrets:
+
+| Secret | Como gerar | Observação |
+|---|---|---|
+| `DEV_SECRET_KEY_BASE` | `openssl rand -hex 64` | valor diferente do da produção |
+| `DEV_POSTGRES_PASSWORD` | `openssl rand -hex 24` | ver o aviso de rotação abaixo |
+| `GHCR_PULL_PAT` | já existe | scope `read:packages`, o mesmo do deploy de produção |
+
+Dá para criar pela tela do GitHub ou com `gh secret set NOME` no próprio terminal (o valor digitado fica oculto). Nunca versionar nem colar os valores em lugar nenhum.
+
+> **Rotação de senha do Postgres:** a senha só é aplicada quando o volume do banco é criado. Trocar `DEV_POSTGRES_PASSWORD` depois disso **não** troca a senha dentro do Postgres e derruba o ambiente. Para trocar, altere a senha no Postgres (`ALTER USER`) junto com o secret, ou zere o ambiente.
+
+## Deploy
+
+```sh
+gh workflow run deploy-dev.yml --ref develop
+gh run watch
+```
+
+Por padrão sobe a imagem `sha-<commit>` do commit em que o workflow foi disparado. O build dessa imagem (`docker-publish.yml`) precisa ter terminado, senão o `docker pull` falha. Para subir outra tag:
+
+```sh
+gh workflow run deploy-dev.yml --ref develop -f image_tag=develop
+```
+
+O workflow:
+
+- só roda a partir da `develop` (de outra branch o job é ignorado) e só por disparo manual;
+- faz `docker stack deploy` da stack `chatwoot-dev`, sem remover stack nem volume, então repetir apenas atualiza;
+- espera o web ficar `1/1` e estável (limite de 5 min) e depois consulta `https://chatwoot-dev.tnledu.shop/api` (até 3 min).
+
+O web roda `rails db:prepare` antes de subir, então as migrações acontecem no deploy. Se a atualização do web falhar nos primeiros 60s, o Swarm volta para a versão anterior (`failure_action: rollback`) e o workflow falha. O rollback não desfaz migrações já aplicadas.
+
+Se só a verificação da URL falhar, confira antes o estado do web: com ele `1/1`, o problema tende a ser DNS ou certificado.
+
+No primeiro acesso, a tela de onboarding cria o super admin e a conta.
+
+## Logs
+
+- **Quando o deploy falha:** o próprio log do workflow mostra o `docker service ps` e as últimas linhas do web e dos serviços fora de `1/1` (`gh run view --log-failed`). O repositório é público, então esse log também é.
+- **No Portainer:** a stack aparece como "controle limitado", porque foi criada por linha de comando. Dá para ver serviços e logs e reiniciar, mas o YAML não é editado por lá: mudanças vão pelo repositório.
+- **No nó manager:**
+
+```sh
+docker service ps --no-trunc chatwoot-dev_chatwoot-dev-web
+docker service logs --tail 200 chatwoot-dev_chatwoot-dev-web
+```
+
+## Variáveis
+
+| Variável | Origem no deploy | Observação |
+|---|---|---|
+| `CHATWOOT_IMAGE` | workflow | montada a partir de `image_tag` |
+| `TRAEFIK_HOST`, `FRONTEND_URL` | fixas no workflow | `chatwoot-dev.tnledu.shop` |
+| `SECRET_KEY_BASE` | `DEV_SECRET_KEY_BASE` | obrigatória |
+| `POSTGRES_PASSWORD` | `DEV_POSTGRES_PASSWORD` | obrigatória |
+| `POSTGRES_DB`, `POSTGRES_USER` | padrão do compose | `chatwoot_dev` |
+| `RAILS_ENV` | padrão do compose | `production` |
+| `MAILER_SENDER_EMAIL`, `SMTP_*` | não exportadas | vazio = sem envio de e-mail |
+| `AI_SUGGESTION_SERVICE_URL`, `AI_SUGGESTION_SERVICE_API_KEY` | não exportadas | vazio desliga a sugestão de IA |
+
+O `docker stack deploy` substitui `${VAR}` a partir do ambiente do shell, não de um arquivo `.env`. Para ligar SMTP ou IA, é preciso exportar as variáveis no passo de deploy do workflow (segredos sempre como secrets do GitHub).
+
+Sem SMTP, convite e recuperação de senha não enviam e-mail: os jobs de e-mail falham e aparecem como erro/retry no Sidekiq, o que é esperado.
+
+## Diferenças em relação à produção
+
+- Armazenamento local (volume `chatwoot-dev-storage`), sem bucket: o desenvolvimento **nunca** usa o bucket da produção.
+- Sem login pelo tnl-auth.
+- SMTP e IA opcionais.
+- Postgres e Redis próprios. O Postgres é fixo em `pgvector/pgvector:pg16`: trocar a versão maior com o volume já criado quebra o banco.
+- `ENABLE_ACCOUNT_SEEDING=true`.
+- Limites de memória e menos concorrência.
 
 ## Recursos
 
-Cada serviço tem limite de memória (a VPS não tem swap, estourar a memória derruba a produção):
+Cada serviço tem limite de memória (a VPS não tem swap, estourar a memória derruba a produção). Não remover os limites.
 
 | Serviço | Limite | Reserva |
 |---|---|---|
-| `chatwoot-hml-postgres` | 512M | 256M |
-| `chatwoot-hml-redis` | 128M | 64M |
-| `chatwoot-hml-web` | 1G | 512M |
-| `chatwoot-hml-worker` | 768M | 384M |
+| `chatwoot-dev-postgres` | 512M | 256M |
+| `chatwoot-dev-redis` | 128M | 64M |
+| `chatwoot-dev-web` | 1G | 512M |
+| `chatwoot-dev-worker` | 768M | 384M |
 
 Concorrência reduzida: `WEB_CONCURRENCY=0`, `RAILS_MAX_THREADS=3`, `SIDEKIQ_CONCURRENCY=3`. Se o web passar de 1G de forma estável, registre e discuta antes de aumentar o limite; se faltar memória, reduza primeiro o worker.
 
-## Variáveis (definir no Portainer, nunca no repositório)
+## Remover a stack (manual)
 
-| Variável | Obrigatória | Observação |
-|---|---|---|
-| `CHATWOOT_IMAGE` | sim | `ghcr.io/admintnl/chatwoot-next:develop` ou `...:sha-<curto>` para fixar |
-| `TRAEFIK_HOST` | sim | sugestão `homolog-chatwoot.<domínio>` (a confirmar) |
-| `FRONTEND_URL` | sim | `https://` + o host acima |
-| `RAILS_ENV` | não | padrão `production` |
-| `SECRET_KEY_BASE` | sim | gerar um valor novo, diferente da produção |
-| `POSTGRES_DB`, `POSTGRES_USER` | sim | banco próprio da homologação |
-| `POSTGRES_PASSWORD` | sim | senha própria, diferente da produção |
-| `MAILER_SENDER_EMAIL`, `SMTP_*` | não | vazio = sem envio de e-mail |
-| `AI_SUGGESTION_SERVICE_URL`, `AI_SUGGESTION_SERVICE_API_KEY` | não | vazio desliga o recurso de sugestão de IA |
+O workflow nunca remove nada. No nó manager:
 
-Fixos no modelo: `ENABLE_ACCOUNT_SEEDING=true` (só aqui), `ACTIVE_STORAGE_SERVICE=local` (volume `chatwoot-hml-storage`, sem bucket) e o Redis/Postgres próprios da stack. Nenhuma conexão com o banco, o Redis ou o bucket da produção.
-
-Sem SMTP, convite e recuperação de senha não enviam e-mail: os jobs de e-mail falham e aparecem como erro/retry no Sidekiq, o que é esperado. Os usuários são criados pelo seeder ou pelo console.
-
-## Subir
-
-1. Confirmar o host com o Fabio e criar o DNS apontando para a VPS.
-2. Se a imagem for privada, associar o registry do GHCR ao ambiente no Portainer.
-3. Portainer, **Stacks > Add stack**, nome `chatwoot-hml`. Colar o conteúdo de `docker-compose.portainer.yml`.
-4. Preencher as variáveis (use `.env.example` como lista) e fazer o deploy.
-5. Conferir os logs do `chatwoot-hml-web` (`db:prepare` cria o banco vazio) e do `chatwoot-hml-worker`. A URL deve abrir a tela de login.
-6. Criar o super admin e a conta (`rails c` ou o fluxo de onboarding).
-7. Anotar a memória da VPS antes e depois.
-
-## Atualizar
-
-1. Push na `develop`: o GitHub Actions publica `:develop` e `:sha-<curto>`.
-2. No Portainer, trocar a tag em `CHATWOOT_IMAGE` (ou usar `:develop` e forçar o pull) e atualizar a stack (**Update the stack**, com *Re-pull image*). O `db:prepare` roda as migrações.
-
-## Rodar o seeder
-
-No container do `chatwoot-hml-web` (console do Portainer):
-
-```
-ACCOUNT_ID=<id> bundle exec rake db:seed:rede_data   # disponível após a spec 019
+```sh
+docker stack rm chatwoot-dev
 ```
 
-Depois, entrar como admin e como `agente.pe@demo.local`.
+Os volumes continuam e são reaproveitados no próximo deploy. Para zerar o ambiente (apaga banco, Redis e anexos), remova também estes três, e só estes (nunca volumes `chatwoot-next*`, que são da produção):
 
-## Zerar o ambiente
-
-1. Remover a stack no Portainer.
-2. Remover os volumes `chatwoot-hml_chatwoot-hml-postgres-data`, `chatwoot-hml_chatwoot-hml-redis-data` e `chatwoot-hml_chatwoot-hml-storage` (no Swarm o nome ganha o prefixo da stack; só estes; nunca volumes `chatwoot-next-*`, que são da produção).
-3. Recriar a stack: o `db:prepare` cria o banco vazio de novo.
+```sh
+docker volume rm \
+  chatwoot-dev_chatwoot-dev-postgres-data \
+  chatwoot-dev_chatwoot-dev-redis-data \
+  chatwoot-dev_chatwoot-dev-storage
+```
 
 ## WhatsApp
 
-Só um **número de teste**, numa instância separada da Evolution, apontando para a URL da homologação. **Os números reais dos projetos nunca são conectados à homologação.** Isso é feito fora do compose.
-
-## Checklist de validação
-
-- [ ] `actionlint` no workflow
-- [ ] `docker compose --env-file deploy/homologacao/.env.example -f deploy/homologacao/docker-compose.portainer.yml config > /dev/null` sem erro
-- [ ] `grep -n "chatwoot-next-" deploy/homologacao/docker-compose.portainer.yml` vazio
-- [ ] Push de teste na `develop` gerou a imagem `:develop`
-- [ ] Stack criada no Portainer; web e worker saudáveis
-- [ ] Super admin e conta criados
-- [ ] Seeder rodou
-- [ ] Login como admin e como `agente.pe@demo.local`
-- [ ] Instância de teste da Evolution conectada; mensagem recebida aparece e atualiza o último contato
-- [ ] Memória da VPS antes e depois anotada
+Só um **número de teste**, numa instância separada da Evolution, apontando para a URL do desenvolvimento. **Os números reais dos projetos nunca são conectados a este ambiente.** Isso é feito fora do compose.
