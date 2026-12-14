@@ -1,7 +1,20 @@
 name: Deploy do ambiente de desenvolvimento
 
-# So manual: cria ou atualiza a stack chatwoot-dev no Swarm (deploy/dev/).
+# Cria ou atualiza a stack chatwoot-dev no Swarm (deploy/dev/). Roda sozinho,
+# chamado pelo docker-publish.yml apos o build da develop, ou na mao.
 on:
+  workflow_call:
+    secrets:
+      GHCR_PULL_PAT:
+        required: true
+      DEV_SECRET_KEY_BASE:
+        required: true
+      DEV_POSTGRES_PASSWORD:
+        required: true
+      DEV_ADMIN_EMAIL:
+        required: true
+      DEV_ADMIN_PASSWORD:
+        required: true
   workflow_dispatch:
     inputs:
       image_tag:
@@ -18,8 +31,34 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  # Dois merges seguidos: se o build do mais antigo terminar depois, ele nao
+  # pode sobrescrever o mais novo. O disparo manual publica o que foi pedido.
+  ponta:
     if: github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    outputs:
+      publicar: ${{ steps.ponta.outputs.publicar }}
+    steps:
+      - name: Confere se o commit ainda e a ponta da develop
+        id: ponta
+        run: |
+          publicar=true
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            head=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" refs/heads/develop | cut -f1)
+            if [[ -z "$head" ]]; then
+              echo "Nao foi possivel ler a ponta da develop"
+              exit 1
+            fi
+            if [[ "$head" != "$GITHUB_SHA" ]]; then
+              echo "::notice::A develop ja esta em ${head:0:9}; ${GITHUB_SHA:0:9} nao sera publicado"
+              publicar=false
+            fi
+          fi
+          echo "publicar=$publicar" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: ponta
+    if: needs.ponta.outputs.publicar == 'true'
     runs-on: [self-hosted, deploy]
     env:
       # A entrada image_tag e texto livre: so chega ao shell por variavel de

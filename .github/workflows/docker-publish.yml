@@ -67,8 +67,9 @@ jobs:
   # (runner-chatwoot-next, label "deploy", stack github_runner no Portainer).
   # So troca a imagem dos services web e worker; o resto da stack
   # (env vars, volumes, postgres, redis) continua como esta no Portainer.
-  # Mesmo padrao do evolution-api-groupsfast. So na main: push em develop e
-  # tags v* apenas publicam a imagem.
+  # Mesmo padrao do evolution-api-groupsfast. So na main: a develop vai para o
+  # ambiente de desenvolvimento (job deploy-dev) e tags v* apenas publicam a
+  # imagem.
   deploy:
     needs: build
     if: github.ref == 'refs/heads/main'
@@ -107,3 +108,18 @@ jobs:
             --update-monitor 60s \
             --update-failure-action rollback \
             chatwoot-next_chatwoot-next-worker
+
+  # Publica a develop no chatwoot-dev, com a imagem que o build acabou de
+  # enviar. O disparo manual continua no proprio deploy-dev.yml.
+  deploy-dev:
+    needs: build
+    if: github.ref == 'refs/heads/develop'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/deploy-dev.yml
+    secrets:
+      GHCR_PULL_PAT: ${{ secrets.GHCR_PULL_PAT }}
+      DEV_SECRET_KEY_BASE: ${{ secrets.DEV_SECRET_KEY_BASE }}
+      DEV_POSTGRES_PASSWORD: ${{ secrets.DEV_POSTGRES_PASSWORD }}
+      DEV_ADMIN_EMAIL: ${{ secrets.DEV_ADMIN_EMAIL }}
+      DEV_ADMIN_PASSWORD: ${{ secrets.DEV_ADMIN_PASSWORD }}
