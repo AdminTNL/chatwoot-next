@@ -17,9 +17,12 @@ class ApiController < ApplicationController
     'failing'
   end
 
+  # A conexao do Rails so abre quando usada, e active? e falso ate la. verify!
+  # conecta se preciso, entao a resposta reflete o banco.
   def postgres_status
-    ActiveRecord::Base.connection.active? ? 'ok' : 'failing'
-  rescue ActiveRecord::ConnectionNotEstablished
+    ActiveRecord::Base.connection.verify!
+    'ok'
+  rescue ActiveRecord::ActiveRecordError
     'failing'
   end
 end

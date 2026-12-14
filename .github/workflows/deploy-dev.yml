@@ -156,7 +156,7 @@ jobs:
         run: |
           # O certificado do Let's Encrypt pode demorar no primeiro acesso.
           # /api responde 200 mesmo com o banco ou o Redis fora, entao o corpo
-          # tambem conta. A primeira resposta apos o boot pode vir "failing".
+          # tambem conta.
           deadline=$((SECONDS + 180))
           while true; do
             body=$(curl --fail --silent --show-error --max-time 10 "$APP_URL/api" || true)
