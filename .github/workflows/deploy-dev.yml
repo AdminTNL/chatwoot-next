@@ -1,7 +1,20 @@
 name: Deploy do ambiente de desenvolvimento
 
-# So manual: cria ou atualiza a stack chatwoot-dev no Swarm (deploy/dev/).
+# Cria ou atualiza a stack chatwoot-dev no Swarm (deploy/dev/). Roda sozinho,
+# chamado pelo docker-publish.yml apos o build da develop, ou na mao.
 on:
+  workflow_call:
+    secrets:
+      GHCR_PULL_PAT:
+        required: true
+      DEV_SECRET_KEY_BASE:
+        required: true
+      DEV_POSTGRES_PASSWORD:
+        required: true
+      DEV_ADMIN_EMAIL:
+        required: true
+      DEV_ADMIN_PASSWORD:
+        required: true
   workflow_dispatch:
     inputs:
       image_tag:
@@ -18,8 +31,34 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  # Dois merges seguidos: se o build do mais antigo terminar depois, ele nao
+  # pode sobrescrever o mais novo. O disparo manual publica o que foi pedido.
+  ponta:
     if: github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    outputs:
+      publicar: ${{ steps.ponta.outputs.publicar }}
+    steps:
+      - name: Confere se o commit ainda e a ponta da develop
+        id: ponta
+        run: |
+          publicar=true
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            head=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" refs/heads/develop | cut -f1)
+            if [[ -z "$head" ]]; then
+              echo "Nao foi possivel ler a ponta da develop"
+              exit 1
+            fi
+            if [[ "$head" != "$GITHUB_SHA" ]]; then
+              echo "::notice::A develop ja esta em ${head:0:9}; ${GITHUB_SHA:0:9} nao sera publicado"
+              publicar=false
+            fi
+          fi
+          echo "publicar=$publicar" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: ponta
+    if: needs.ponta.outputs.publicar == 'true'
     runs-on: [self-hosted, deploy]
     env:
       # A entrada image_tag e texto livre: so chega ao shell por variavel de
@@ -116,17 +155,25 @@ jobs:
       - name: Verifica a URL publica
         run: |
           # O certificado do Let's Encrypt pode demorar no primeiro acesso.
+          # /api responde 200 mesmo com o banco ou o Redis fora, entao o corpo
+          # tambem conta. A primeira resposta apos o boot pode vir "failing".
           deadline=$((SECONDS + 180))
-          until curl --fail --silent --show-error --max-time 10 --output /dev/null "$APP_URL/api"; do
+          while true; do
+            body=$(curl --fail --silent --show-error --max-time 10 "$APP_URL/api" || true)
+            if [[ "$body" == *'"queue_services":"ok"'* && "$body" == *'"data_services":"ok"'* ]]; then
+              break
+            fi
             if (( SECONDS >= deadline )); then
-              echo "$APP_URL/api nao respondeu em 3 minutos (conferir DNS, certificado e o web)"
+              echo "$APP_URL/api nao ficou ok em 3 minutos (conferir DNS, certificado, web, banco e Redis)"
+              echo "Ultima resposta: ${body:-nenhuma}"
               exit 1
             fi
             sleep 10
           done
 
-      # O repositorio e publico, entao este log tambem e: os logs saem so do web
-      # e dos servicos fora de 1/1, com poucas linhas.
+      # O repositorio e publico, entao este log tambem e: so o estado das tasks,
+      # nunca os registros da aplicacao (podem ter telefone e mensagem). Eles
+      # ficam no Portainer.
       - name: Diagnostico da falha
         if: failure() && steps.deploy.outcome != 'skipped'
         run: |
@@ -134,9 +181,6 @@ jobs:
             service="chatwoot-dev_chatwoot-dev-$name"
             echo "::group::$service"
             docker service ps --no-trunc "$service" || true
-            replicas=$(docker service ls --filter "name=$service" --format '{{.Replicas}}' || true)
-            if [[ "$name" == "web" || "$replicas" != "1/1" ]]; then
-              docker service logs --tail 100 "$service" || true
-            fi
             echo "::endgroup::"
           done
+          echo "Registros da aplicacao: ver os servicos da stack chatwoot-dev no Portainer"

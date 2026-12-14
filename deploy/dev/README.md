@@ -32,26 +32,35 @@ Dá para criar pela tela do GitHub ou com `gh secret set NOME` no próprio termi
 
 ## Deploy
 
+**Automático:** todo push na `develop` (inclusive o merge de um PR) builda a imagem e, em seguida, o [`docker-publish.yml`](../../.github/workflows/docker-publish.yml) chama o `deploy-dev.yml`. Não espera os testes: este é o ambiente onde se testa.
+
+**Manual,** para repetir um deploy ou voltar a uma versão anterior:
+
 ```sh
 gh workflow run deploy-dev.yml --ref develop
 gh run watch
 ```
 
-Por padrão sobe a imagem `sha-<commit>` do commit em que o workflow foi disparado. O build dessa imagem (`docker-publish.yml`) precisa ter terminado, senão o `docker pull` falha. Para subir outra tag:
+Por padrão sobe a imagem `sha-<commit>` do commit em que o workflow foi disparado. O build dessa imagem precisa ter terminado, senão o `docker pull` falha. Para subir outra tag, por exemplo de um commit anterior:
 
 ```sh
-gh workflow run deploy-dev.yml --ref develop -f image_tag=develop
+gh workflow run deploy-dev.yml --ref develop -f image_tag=sha-<commit longo>
 ```
+
+O próximo push na `develop` volta a publicar o mais novo.
 
 O workflow:
 
-- só roda a partir da `develop` (de outra branch o job é ignorado) e só por disparo manual;
+- só roda a partir da `develop` (de outra branch os jobs são ignorados);
+- no automático, não publica um commit que já não é a ponta da `develop` (se o build do mais novo falhar, o anterior não é publicado);
 - faz `docker stack deploy` da stack `chatwoot-dev`, sem remover stack nem volume, então repetir apenas atualiza;
-- espera o web ficar `1/1` e estável (limite de 5 min) e depois consulta `https://chatwoot-dev.tnledu.shop/api` (até 3 min).
+- espera o web ficar `1/1` e estável (limite de 5 min) e depois consulta `https://chatwoot-dev.tnledu.shop/api` até `queue_services` e `data_services` virem `ok` (até 3 min).
+
+O runner é o mesmo do deploy de produção: um deploy daqui em andamento atrasa o da `main` por alguns minutos.
 
 O web roda `rails db:prepare` antes de subir, então as migrações acontecem no deploy. Se a atualização do web falhar nos primeiros 60s, o Swarm volta para a versão anterior (`failure_action: rollback`) e o workflow falha. O rollback não desfaz migrações já aplicadas.
 
-Se só a verificação da URL falhar, confira antes o estado do web: com ele `1/1`, o problema tende a ser DNS ou certificado.
+Se só a verificação da URL falhar, confira antes o estado do web: com ele `1/1`, o problema tende a ser DNS, certificado, banco ou Redis.
 
 ## Primeiro acesso
 
@@ -64,7 +73,7 @@ Entre com `DEV_ADMIN_EMAIL` e `DEV_ADMIN_PASSWORD`. **Não há tela de onboardin
 
 ## Logs
 
-- **Quando o deploy falha:** o próprio log do workflow mostra o `docker service ps` e as últimas linhas do web e dos serviços fora de `1/1` (`gh run view --log-failed`). O repositório é público, então esse log também é.
+- **Quando o deploy falha:** o log do workflow mostra só o `docker service ps` de cada serviço. **Os registros da aplicação não vão para o Actions**, porque o repositório é público e eles podem ter telefone e mensagem. Veja no Portainer ou no nó manager.
 - **No Portainer:** a stack aparece como "controle limitado", porque foi criada por linha de comando. Dá para ver serviços e logs e reiniciar, mas o YAML não é editado por lá: mudanças vão pelo repositório.
 - **No nó manager:**
 
