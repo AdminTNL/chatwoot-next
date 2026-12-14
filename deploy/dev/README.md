@@ -22,6 +22,8 @@ Esta pasta (`deploy/`) não tem relação com `deployment/`, que é do upstream.
 |---|---|---|
 | `DEV_SECRET_KEY_BASE` | `openssl rand -hex 64` | valor diferente do da produção |
 | `DEV_POSTGRES_PASSWORD` | `openssl rand -hex 24` | ver o aviso de rotação abaixo |
+| `DEV_ADMIN_EMAIL` | o e-mail com que você vai entrar | primeiro super admin |
+| `DEV_ADMIN_PASSWORD` | num gerenciador de senhas | 6+ caracteres, com maiúscula, minúscula, número e caractere especial |
 | `GHCR_PULL_PAT` | já existe | scope `read:packages`, o mesmo do deploy de produção |
 
 Dá para criar pela tela do GitHub ou com `gh secret set NOME` no próprio terminal (o valor digitado fica oculto). Nunca versionar nem colar os valores em lugar nenhum.
@@ -51,7 +53,14 @@ O web roda `rails db:prepare` antes de subir, então as migrações acontecem no
 
 Se só a verificação da URL falhar, confira antes o estado do web: com ele `1/1`, o problema tende a ser DNS ou certificado.
 
-No primeiro acesso, a tela de onboarding cria o super admin e a conta.
+## Primeiro acesso
+
+Entre com `DEV_ADMIN_EMAIL` e `DEV_ADMIN_PASSWORD`. **Não há tela de onboarding:** ela não pede autenticação, e num endereço público quem chegasse primeiro viraria super admin. Por isso o web roda `rails instance:bootstrap_admin` depois do `db:prepare` e antes de o servidor subir, o que cria o super admin e a conta e fecha o onboarding.
+
+- Se as credenciais faltarem ou a senha for fraca, o web não sobe.
+- Os dois secrets só valem enquanto não existe super admin. Trocá-los depois **não** muda a senha: troque pela própria aplicação.
+- A imagem precisa conter essa task. Um `image_tag` anterior a ela faz o web não subir.
+- Os dois valores ficam nas variáveis do serviço, visíveis para quem acessa o Portainer.
 
 ## Logs
 
@@ -72,6 +81,7 @@ docker service logs --tail 200 chatwoot-dev_chatwoot-dev-web
 | `TRAEFIK_HOST`, `FRONTEND_URL` | fixas no workflow | `chatwoot-dev.tnledu.shop` |
 | `SECRET_KEY_BASE` | `DEV_SECRET_KEY_BASE` | obrigatória |
 | `POSTGRES_PASSWORD` | `DEV_POSTGRES_PASSWORD` | obrigatória |
+| `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD` | `DEV_ADMIN_EMAIL`, `DEV_ADMIN_PASSWORD` | obrigatórias, só no web |
 | `POSTGRES_DB`, `POSTGRES_USER` | padrão do compose | `chatwoot_dev` |
 | `RAILS_ENV` | padrão do compose | `production` |
 | `MAILER_SENDER_EMAIL`, `SMTP_*` | não exportadas | vazio = sem envio de e-mail |

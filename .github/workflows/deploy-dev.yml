@@ -59,6 +59,8 @@ jobs:
         env:
           SECRET_KEY_BASE: ${{ secrets.DEV_SECRET_KEY_BASE }}
           POSTGRES_PASSWORD: ${{ secrets.DEV_POSTGRES_PASSWORD }}
+          BOOTSTRAP_ADMIN_EMAIL: ${{ secrets.DEV_ADMIN_EMAIL }}
+          BOOTSTRAP_ADMIN_PASSWORD: ${{ secrets.DEV_ADMIN_PASSWORD }}
           CHATWOOT_IMAGE: ${{ env.IMAGE_REF }}
           TRAEFIK_HOST: chatwoot-dev.tnledu.shop
           FRONTEND_URL: https://chatwoot-dev.tnledu.shop
