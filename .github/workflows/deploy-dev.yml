@@ -164,8 +164,9 @@ jobs:
             sleep 10
           done
 
-      # O repositorio e publico, entao este log tambem e: os logs saem so do web
-      # e dos servicos fora de 1/1, com poucas linhas.
+      # O repositorio e publico, entao este log tambem e: so o estado das tasks,
+      # nunca os registros da aplicacao (podem ter telefone e mensagem). Eles
+      # ficam no Portainer.
       - name: Diagnostico da falha
         if: failure() && steps.deploy.outcome != 'skipped'
         run: |
@@ -173,9 +174,6 @@ jobs:
             service="chatwoot-dev_chatwoot-dev-$name"
             echo "::group::$service"
             docker service ps --no-trunc "$service" || true
-            replicas=$(docker service ls --filter "name=$service" --format '{{.Replicas}}' || true)
-            if [[ "$name" == "web" || "$replicas" != "1/1" ]]; then
-              docker service logs --tail 100 "$service" || true
-            fi
             echo "::endgroup::"
           done
+          echo "Registros da aplicacao: ver os servicos da stack chatwoot-dev no Portainer"
