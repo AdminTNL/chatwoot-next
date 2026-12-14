@@ -1,0 +1,142 @@
+name: Deploy do ambiente de desenvolvimento
+
+# So manual: cria ou atualiza a stack chatwoot-dev no Swarm (deploy/dev/).
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Tag da imagem (vazio = sha do commit disparado)"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-chatwoot-dev
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/develop'
+    runs-on: [self-hosted, deploy]
+    env:
+      # A entrada image_tag e texto livre: so chega ao shell por variavel de
+      # ambiente, nunca interpolada dentro de um "run".
+      IMAGE_TAG: ${{ inputs.image_tag || format('sha-{0}', github.sha) }}
+      IMAGE_REF: ghcr.io/admintnl/chatwoot-next:${{ inputs.image_tag || format('sha-{0}', github.sha) }}
+      WEB_SERVICE: chatwoot-dev_chatwoot-dev-web
+      APP_URL: https://chatwoot-dev.tnledu.shop
+    steps:
+      - name: Valida a tag da imagem
+        run: |
+          if [[ ! "$IMAGE_TAG" =~ ^[A-Za-z0-9_.-]+$ ]]; then
+            echo "image_tag invalida: use apenas letras, numeros, '_', '.' e '-'"
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Atualiza o login do GHCR salvo no volume compartilhado
+      # (runner_docker_config), usado por TODOS os runners self-hosted.
+      - name: Login GHCR (atualiza credencial compartilhada)
+        run: echo "${{ secrets.GHCR_PULL_PAT }}" | docker login ghcr.io -u ${{ github.repository_owner }} --password-stdin
+
+      - name: Pull da imagem
+        run: docker pull "$IMAGE_REF"
+
+      # Marca o ultimo update do web, para a espera nao confundir o resultado
+      # de um deploy anterior com o deste.
+      - name: Registra o estado anterior do web
+        run: |
+          previous=$(docker service inspect --format '{{if .UpdateStatus}}{{.UpdateStatus.StartedAt}}{{end}}' "$WEB_SERVICE" 2>/dev/null || true)
+          echo "PREVIOUS_UPDATE=$previous" >> "$GITHUB_ENV"
+
+      - name: Deploy da stack
+        id: deploy
+        env:
+          SECRET_KEY_BASE: ${{ secrets.DEV_SECRET_KEY_BASE }}
+          POSTGRES_PASSWORD: ${{ secrets.DEV_POSTGRES_PASSWORD }}
+          BOOTSTRAP_ADMIN_EMAIL: ${{ secrets.DEV_ADMIN_EMAIL }}
+          BOOTSTRAP_ADMIN_PASSWORD: ${{ secrets.DEV_ADMIN_PASSWORD }}
+          CHATWOOT_IMAGE: ${{ env.IMAGE_REF }}
+          TRAEFIK_HOST: chatwoot-dev.tnledu.shop
+          FRONTEND_URL: https://chatwoot-dev.tnledu.shop
+        run: docker stack deploy --compose-file deploy/dev/docker-compose.yml --with-registry-auth chatwoot-dev
+
+      # "1/1" sozinho nao basta: logo apos o deploy a task antiga ainda conta, e
+      # o web nao tem healthcheck. Exige uma unica task rodando a imagem pedida,
+      # sem update em andamento, estavel por 60s (mesmo prazo do monitor).
+      - name: Espera o web ficar 1/1
+        run: |
+          deadline=$((SECONDS + 300))
+          stable_task=""
+          stable_since=0
+
+          while (( SECONDS < deadline )); do
+            started=$(docker service inspect --format '{{if .UpdateStatus}}{{.UpdateStatus.StartedAt}}{{end}}' "$WEB_SERVICE")
+            state=""
+            if [[ "$started" != "$PREVIOUS_UPDATE" ]]; then
+              state=$(docker service inspect --format '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}' "$WEB_SERVICE")
+            fi
+
+            case "$state" in
+              paused | rollback_*)
+                echo "O update do web falhou (estado: $state)"
+                exit 1
+                ;;
+            esac
+
+            replicas=$(docker service ls --filter "name=$WEB_SERVICE" --format '{{.Replicas}}')
+            tasks=$(docker service ps --filter desired-state=running --format '{{.ID}} {{.Image}} {{.CurrentState}}' "$WEB_SERVICE")
+            read -r task image current _ <<< "$tasks"
+
+            if [[ "$state" != "updating" && "$replicas" == "1/1" && "$tasks" != *$'\n'* &&
+                  "$image" == "$IMAGE_REF" && "$current" == "Running" ]]; then
+              if [[ "$task" != "$stable_task" ]]; then
+                stable_task="$task"
+                stable_since=$SECONDS
+              elif (( SECONDS - stable_since >= 60 )); then
+                echo "Web 1/1 e estavel"
+                exit 0
+              fi
+            else
+              stable_task=""
+            fi
+
+            echo "Aguardando o web (replicas: ${replicas:-?}, update: ${state:-sem update})"
+            sleep 5
+          done
+
+          echo "O web nao ficou 1/1 e estavel em 5 minutos"
+          exit 1
+
+      - name: Verifica a URL publica
+        run: |
+          # O certificado do Let's Encrypt pode demorar no primeiro acesso.
+          deadline=$((SECONDS + 180))
+          until curl --fail --silent --show-error --max-time 10 --output /dev/null "$APP_URL/api"; do
+            if (( SECONDS >= deadline )); then
+              echo "$APP_URL/api nao respondeu em 3 minutos (conferir DNS, certificado e o web)"
+              exit 1
+            fi
+            sleep 10
+          done
+
+      # O repositorio e publico, entao este log tambem e: os logs saem so do web
+      # e dos servicos fora de 1/1, com poucas linhas.
+      - name: Diagnostico da falha
+        if: failure() && steps.deploy.outcome != 'skipped'
+        run: |
+          for name in postgres redis web worker; do
+            service="chatwoot-dev_chatwoot-dev-$name"
+            echo "::group::$service"
+            docker service ps --no-trunc "$service" || true
+            replicas=$(docker service ls --filter "name=$service" --format '{{.Replicas}}' || true)
+            if [[ "$name" == "web" || "$replicas" != "1/1" ]]; then
+              docker service logs --tail 100 "$service" || true
+            fi
+            echo "::endgroup::"
+          done
