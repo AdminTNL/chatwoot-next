@@ -155,10 +155,17 @@ jobs:
       - name: Verifica a URL publica
         run: |
           # O certificado do Let's Encrypt pode demorar no primeiro acesso.
+          # /api responde 200 mesmo com o banco ou o Redis fora, entao o corpo
+          # tambem conta. A primeira resposta apos o boot pode vir "failing".
           deadline=$((SECONDS + 180))
-          until curl --fail --silent --show-error --max-time 10 --output /dev/null "$APP_URL/api"; do
+          while true; do
+            body=$(curl --fail --silent --show-error --max-time 10 "$APP_URL/api" || true)
+            if [[ "$body" == *'"queue_services":"ok"'* && "$body" == *'"data_services":"ok"'* ]]; then
+              break
+            fi
             if (( SECONDS >= deadline )); then
-              echo "$APP_URL/api nao respondeu em 3 minutos (conferir DNS, certificado e o web)"
+              echo "$APP_URL/api nao ficou ok em 3 minutos (conferir DNS, certificado, web, banco e Redis)"
+              echo "Ultima resposta: ${body:-nenhuma}"
               exit 1
             fi
             sleep 10
